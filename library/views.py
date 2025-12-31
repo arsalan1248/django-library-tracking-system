@@ -1,3 +1,4 @@
+from datetime import datetime, timedelta
 from rest_framework import viewsets, status
 from rest_framework.response import Response
 from .models import Author, Book, Member, Loan
@@ -5,14 +6,23 @@ from .serializers import AuthorSerializer, BookSerializer, MemberSerializer, Loa
 from rest_framework.decorators import action
 from django.utils import timezone
 from .tasks import send_loan_notification
+from datetime import date
+
+# class StandardResultsSetPagination(PageNumberPagination):
+#     page_size = 100
+#     page_size_query_param = 'page_size'
+#     max_page_size = 1000
 
 class AuthorViewSet(viewsets.ModelViewSet):
     queryset = Author.objects.all()
     serializer_class = AuthorSerializer
 
 class BookViewSet(viewsets.ModelViewSet):
-    queryset = Book.objects.all()
+    queryset = Book.objects.select_related(
+        'author'
+    ).all()
     serializer_class = BookSerializer
+    pagination_class = 
 
     @action(detail=True, methods=['post'])
     def loan(self, request, pk=None):
@@ -52,3 +62,20 @@ class MemberViewSet(viewsets.ModelViewSet):
 class LoanViewSet(viewsets.ModelViewSet):
     queryset = Loan.objects.all()
     serializer_class = LoanSerializer
+
+    @action(detail=True, methods=['post'])
+    def extend_due_date(self, request, pk=None):
+        loan = self.get_object()
+        current_date = date.today()
+        print(type(current_date))
+        if current_date > loan.due_date:
+            return Response({'error': 'loan is passed due date.'}, status=status.HTTP_400_BAD_REQUEST)
+        
+        
+        additional_days = int(request.data.get('additional_days'))
+        if not (additional_days and request.data.get('additional_days') > 0):
+            return Response({'error': "The 'additional_days' should be a positive integer"}, status=status.HTTP_400_BAD_REQUEST)
+    
+        loan.due_date = loan.due_date + timedelta(days=14)
+        loan.save()
+        return Response({'status': 'Due date extended successfully.'}, status=status.HTTP_200_OK)
